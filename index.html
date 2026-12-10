@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bangkok Youth Population Heatmap (Ultra-High Res)</title>
+  <meta name="description" content="Ultra-detailed choropleth grid map of Bangkok youth population aged 15-24 (2020 census, ~200m resolution)" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #050812;
+      --border: rgba(255,255,255,0.08);
+      --accent: #00f5a0;
+      --accent-glow: rgba(0,245,160,0.3);
+      --text: #dde3f0;
+      --muted: #7a8496;
+    }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* HEADER */
+    header {
+      z-index: 1000;
+      flex-shrink: 0;
+      height: 62px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(90deg, #070b1a, #0b1126);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 38px; height: 38px;
+      background: linear-gradient(135deg, #00b4d8, var(--accent));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; color: #000;
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+    .brand-text h1 {
+      font-size: 15px; font-weight: 700;
+      background: linear-gradient(90deg, #a7f3d0, #fdf4ff);
+      background-clip: text;
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .brand-text p { font-size: 10.5px; color: var(--muted); }
+
+    .pills { display: flex; gap: 10px; }
+    .pill {
+      padding: 5px 14px; border-radius: 20px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03);
+      text-align: center;
+    }
+    .pill-val {
+      font-size: 15px; font-weight: 700;
+      background: linear-gradient(135deg, #f97316, #fb923c);
+      background-clip: text;
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .pill-lbl { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
+
+    /* MAP */
+    #map { flex: 1; width: 100%; cursor: crosshair; }
+
+    /* SIDE PANEL */
+    .panel {
+      position: absolute; top: 74px; right: 14px; z-index: 900;
+      width: 238px;
+      background: rgba(5,8,18,0.95);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 10px 48px rgba(0,0,0,0.6), 0 0 0 1px rgba(0,245,160,0.1);
+    }
+    .panel-hdr {
+      padding: 13px 16px 10px;
+      font-size: 10.5px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.09em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .panel-hdr::before {
+      content: ''; width: 6px; height: 6px;
+      background: var(--accent); border-radius: 50%;
+      box-shadow: 0 0 6px var(--accent);
+    }
+    .panel-body { padding: 14px 16px; }
+
+    /* Controls */
+    .scheme-group { margin-bottom: 14px; }
+    .scheme-label { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+    .scheme-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .scheme-btn {
+      flex: 1; min-width: 60px;
+      padding: 6px 4px; border-radius: 8px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04);
+      color: var(--text); font-size: 10px; font-family: inherit;
+      cursor: pointer; text-align: center; transition: all 0.2s;
+    }
+    .scheme-btn:hover { border-color: var(--accent); background: var(--accent-glow); }
+    .scheme-btn.active { border-color: var(--accent); background: var(--accent-glow); color: #fff; font-weight: 600; }
+    .scheme-swatch { height: 5px; border-radius: 3px; margin-bottom: 4px; }
+
+    .ctrl { margin-bottom: 14px; }
+    .ctrl-label {
+      display: flex; justify-content: space-between;
+      font-size: 11.5px; color: var(--muted); margin-bottom: 5px;
+    }
+    .ctrl-val { font-size: 11px; color: var(--accent); font-weight: 600; }
+    input[type="range"] {
+      appearance: none;
+      -webkit-appearance: none; width: 100%; height: 4px;
+      background: rgba(255,255,255,0.08); border-radius: 2px; outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      -webkit-appearance: none; width: 14px; height: 14px;
+      background: var(--accent); border-radius: 50%;
+      box-shadow: 0 0 6px var(--accent-glow); cursor: pointer;
+    }
+
+    /* Legend */
+    .legend-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .legend-title { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 8px; }
+    #legend-bar { height: 10px; border-radius: 5px; margin-bottom: 6px; }
+    .legend-ticks { display: flex; justify-content: space-between; }
+    .legend-ticks span { font-size: 9px; color: var(--muted); }
+
+    /* TOOLTIP / INFO BOX */
+    #info-box {
+      position: absolute; z-index: 900;
+      background: rgba(5,8,18,0.96);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 14px;
+      pointer-events: none; opacity: 0;
+      transition: opacity 0.15s;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+      min-width: 180px;
+    }
+    #info-box.active { opacity: 1; }
+    .ib-title { font-size: 10.5px; font-weight: 600; color: var(--accent); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .ib-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
+    .ib-key { color: var(--muted); }
+    .ib-val { color: var(--text); font-weight: 600; }
+    .ib-highlight { font-size: 16px; font-weight: 700; color: #f97316; margin: 4px 0 8px; text-align: center; }
+
+    /* LEFT RANKING PANEL */
+    .left-panel {
+      left: 14px; right: auto; top: 74px; bottom: 24px;
+      display: flex; flex-direction: column; height: calc(100vh - 98px);
+    }
+    .ranking-list { flex: 1; overflow-y: auto; padding-right: 4px; }
+    .ranking-list::-webkit-scrollbar { width: 4px; }
+    .ranking-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+    .rank-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; margin-bottom: 6px;
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 8px; font-size: 11px; transition: all 0.2s;
+    }
+    .rank-item:hover { border-color: var(--accent); background: var(--accent-glow); }
+    .rank-name { color: var(--text); font-weight: 500; display: flex; align-items: center; gap: 8px; }
+    .rank-num { color: var(--muted); font-size: 9px; width: 14px; text-align: right; }
+    .rank-val { color: var(--accent); font-weight: 700; font-family: monospace; }
+
+    /* LOADING OVERLAY */
+    #loading {
+      position: absolute; inset: 0; z-index: 2000;
+      background: var(--bg);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px;
+    }
+    .spinner {
+      width: 48px; height: 48px;
+      border: 3px solid rgba(0,245,160,0.2); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .load-text { font-size: 14px; color: var(--muted); }
+
+    /* Leaflet overrides */
+    .leaflet-control-attribution {
+      background: rgba(5,8,18,0.8) !important; color: #555 !important; font-size: 9px !important;
+    }
+    .leaflet-control-attribution a { color: var(--accent) !important; }
+    .leaflet-control-zoom a {
+      background: rgba(5,8,18,0.9) !important; color: var(--text) !important; border-color: var(--border) !important;
+    }
+    .leaflet-control-zoom a:hover { background: rgba(0,245,160,0.2) !important; }
+    
+    .hover-rect {
+      pointer-events: none;
+      transition: all 0.05s;
+      z-index: 1000;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-icon">🔬</div>
+    <div class="brand-text">
+      <h1>Ultra-High Resolution · Bangkok Core</h1>
+      <p>Ages 15–24 · 200m Grid · 45,000+ data points rendered live</p>
+    </div>
+  </div>
+  <div class="pills">
+    <div class="pill">
+      <div class="pill-val" id="stat-cells">—</div>
+      <div class="pill-lbl">Data Points</div>
+    </div>
+    <div class="pill">
+      <div class="pill-val" id="stat-peak">—</div>
+      <div class="pill-lbl">Peak / km²</div>
+    </div>
+    <div class="pill">
+      <div class="pill-val" id="stat-zoom">—</div>
+      <div class="pill-lbl">Zoom</div>
+    </div>
+  </div>
+</header>
+
+<div id="loading">
+  <div class="spinner"></div>
+  <div class="load-text">Rendering 45,000+ ultra-high res grid cells…</div>
+</div>
+
+<div id="map"></div>
+
+<!-- Control panel -->
+<div class="panel">
+  <div class="panel-hdr">Display Settings</div>
+  <div class="panel-body">
+
+    <div class="scheme-group">
+      <div class="scheme-label">Color Mapping</div>
+      <div class="scheme-btns">
+        <button class="scheme-btn active" id="btn-magma" onclick="setScheme('magma')">
+          <div class="scheme-swatch" style="background:linear-gradient(90deg,#000004,#5b1062,#b73779,#fc8961,#fcfdbf)"></div>Magma
+        </button>
+        <button class="scheme-btn" id="btn-viridis" onclick="setScheme('viridis')">
+          <div class="scheme-swatch" style="background:linear-gradient(90deg,#440154,#31688e,#35b779,#fde725)"></div>Viridis
+        </button>
+        <button class="scheme-btn" id="btn-heat" onclick="setScheme('heat')">
+          <div class="scheme-swatch" style="background:linear-gradient(90deg,#000080,#00ffff,#00ff00,#ffff00,#ff0000)"></div>Heat
+        </button>
+        <button class="scheme-btn" id="btn-ice" onclick="setScheme('ice')">
+          <div class="scheme-swatch" style="background:linear-gradient(90deg,#050812,#005c8a,#00b4d8,#90e0ef,#ffffff)"></div>Ice
+        </button>
+      </div>
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-label">Grid Fill Opacity <span class="ctrl-val" id="lbl-opac">0.40</span></div>
+      <input type="range" id="sl-opac" min="10" max="100" value="40" oninput="updateOpacity()" />
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-label">Value Scaling</div>
+      <div class="scheme-btns" style="margin-top:0">
+        <button class="scheme-btn active" id="btn-linear" onclick="setScale('linear')">Linear</button>
+        <button class="scheme-btn" id="btn-sqrt" onclick="setScale('sqrt')">√ Root</button>
+      </div>
+    </div>
+
+    <div class="legend-section">
+      <div class="legend-title">Density Level</div>
+      <div id="legend-bar"></div>
+      <div class="legend-ticks">
+        <span id="leg-min">0</span>
+        <span id="leg-mid">—</span>
+        <span id="leg-max">—</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Left panel for rankings -->
+<div class="panel left-panel">
+  <div class="panel-hdr">District Density Ranking</div>
+  <div class="panel-body" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
+    <div class="scheme-label" style="display:flex; justify-content:space-between; margin-bottom:10px;">
+      <span>District</span>
+      <span>Density (/km²)</span>
+    </div>
+    <div class="ranking-list" id="ranking-list">
+      <div style="color:var(--muted); font-size:11px; text-align:center; padding:20px;">Loading ranking...</div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Dynamic Tooltip -->
+<div id="info-box">
+  <div class="ib-title">Population Cell</div>
+  <div class="ib-highlight" id="ib-density">—</div>
+  <div class="ib-row"><span class="ib-key">Latitude</span><span class="ib-val" id="ib-lat">—</span></div>
+  <div class="ib-row"><span class="ib-key">Longitude</span><span class="ib-val" id="ib-lon">—</span></div>
+</div>
+
+<script>
+/* ─── COLOR SCALES ─── */
+const SCHEMES = {
+  magma: [
+    [0, '#000004'], [0.25, '#5b1062'], [0.5, '#b73779'],
+    [0.75, '#fc8961'], [1, '#fcfdbf']
+  ],
+  viridis: [
+    [0, '#440154'], [0.25, '#31688e'], [0.5, '#35b779'],
+    [0.75, '#b5de2b'], [1, '#fde725']
+  ],
+  heat: [
+    [0, '#000080'], [0.2, '#0000ff'], [0.4, '#00ffff'],
+    [0.6, '#00ff00'], [0.8, '#ffff00'], [1, '#ff0000']
+  ],
+  ice: [
+    [0, '#050812'], [0.25, '#005c8a'], [0.5, '#00b4d8'],
+    [0.75, '#90e0ef'], [1, '#ffffff']
+  ]
+};
+
+let currentScheme = 'magma';
+let currentScale = 'linear';
+let cellOpacity = 0.40;
+let globalMax = 1, globalMin = 0;
+let allPoints = [];
+let gridLayer = null;
+let CELL = 0.002; // ~220m
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return [r, g, b];
+}
+
+function valToColor(val) {
+  const stops = SCHEMES[currentScheme];
+  const range = globalMax - globalMin;
+  let t;
+  if (range <= 0) {
+    t = 0.5;
+  } else if (currentScale === 'sqrt') {
+    const sqrtRange = Math.sqrt(globalMax) - Math.sqrt(Math.max(0, globalMin));
+    t = sqrtRange > 0
+      ? (Math.sqrt(Math.max(0, val)) - Math.sqrt(Math.max(0, globalMin))) / sqrtRange
+      : 0.5;
+  } else {
+    t = (val - globalMin) / range;
+  }
+  t = Math.max(0, Math.min(1, t));
+
+  let lower = stops[0], upper = stops[stops.length-1];
+  for (let i = 0; i < stops.length-1; i++) {
+    if (t >= stops[i][0] && t <= stops[i+1][0]) {
+      lower = stops[i]; upper = stops[i+1]; break;
+    }
+  }
+  const frac = (t - lower[0]) / (upper[0] - lower[0]) || 0;
+  const [r1,g1,b1] = hexToRgb(lower[1]);
+  const [r2,g2,b2] = hexToRgb(upper[1]);
+  const r = Math.round(lerp(r1,r2,frac));
+  const g = Math.round(lerp(g1,g2,frac));
+  const b = Math.round(lerp(b1,b2,frac));
+  return `rgb(${r},${g},${b})`;
+}
+
+/* ─── MAP SETUP ─── */
+const map = L.map('map', { center:[13.75, 100.52], zoom:13, preferCanvas: true });
+
+const updateZoom = () => document.getElementById('stat-zoom').textContent = map.getZoom();
+map.on('zoomend', updateZoom);
+updateZoom();
+
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19
+}).addTo(map);
+
+// Use a single, fast Canvas renderer for all 45k points
+const myRenderer = L.canvas({ padding: 0.5 });
+let hoverRect = null;
+
+/* ─── DRAW MASSIVE GRID ─── */
+function buildGrid() {
+  if (gridLayer) map.removeLayer(gridLayer);
+  
+  // Create non-interactive rectangles on canvas renderer
+  const shapes = [];
+  const half = CELL / 2;
+  
+  // To avoid blocking UI on 45,000 shapes, we can chunk it or just do it inside a setTimeout 
+  setTimeout(() => {
+    for (const p of allPoints) {
+      const lon = p[0], lat = p[1], val = p[2];
+      const color = valToColor(val);
+      
+      const rect = L.rectangle(
+        [[lat - half, lon - half], [lat + half, lon + half]], 
+        {
+          renderer: myRenderer,
+          color: 'transparent',
+          fillColor: color,
+          fillOpacity: cellOpacity,
+          weight: 0,
+          interactive: false // MUST BE FALSE for perf with 45k elements
+        }
+      );
+      shapes.push(rect);
+    }
+    
+    gridLayer = L.layerGroup(shapes).addTo(map);
+    document.getElementById('loading').style.display = 'none';
+  }, 50);
+}
+
+function updateLegendBar() {
+  const stops = SCHEMES[currentScheme];
+  const css = stops.map(s => `${s[1]} ${s[0]*100}%`).join(',');
+  document.getElementById('legend-bar').style.background = `linear-gradient(90deg,${css})`;
+  document.getElementById('leg-min').textContent = globalMin.toFixed(2);
+  document.getElementById('leg-mid').textContent = ((globalMax+globalMin)/2).toFixed(2);
+  document.getElementById('leg-max').textContent = globalMax.toFixed(2);
+}
+
+/* ─── HOVER & TOOLTIP (Spatial Hash Search) ─── */
+const infoBox = document.getElementById('info-box');
+
+// Create a simple bounding box Spatial filter for lightning-fast hovers
+let pointsGrid = {};
+function indexPoints() {
+  for(const p of allPoints) {
+    const gx = Math.floor(p[0] / 0.05);
+    const gy = Math.floor(p[1] / 0.05);
+    const k = `${gx},${gy}`;
+    if (!pointsGrid[k]) pointsGrid[k] = [];
+    pointsGrid[k].push(p);
+  }
+}
+
+map.on('mousemove', e => {
+  if(allPoints.length === 0) return;
+  const lat = e.latlng.lat;
+  const lon = e.latlng.lng;
+  
+  // Find in grid
+  const gx = Math.floor(lon / 0.05);
+  const gy = Math.floor(lat / 0.05);
+  const candidates = pointsGrid[`${gx},${gy}`] || [];
+  
+  let nearest = null;
+  // Box test: inside the 0.002 cell?
+  const half = CELL / 2;
+  for(const p of candidates) {
+    if (Math.abs(p[0] - lon) <= half && Math.abs(p[1] - lat) <= half) {
+      nearest = p;
+      break;
+    }
+  }
+  
+  if (nearest) {
+    if (!hoverRect) {
+      hoverRect = L.rectangle([
+        [nearest[1] - half, nearest[0] - half], 
+        [nearest[1] + half, nearest[0] + half]
+      ], {
+        color: '#fff', weight: 2, fill: false, interactive: false
+      }).addTo(map);
+    } else {
+      hoverRect.setBounds([
+        [nearest[1] - half, nearest[0] - half], 
+        [nearest[1] + half, nearest[0] + half]
+      ]);
+    }
+    
+    // Tooltip position
+    const pt = map.latLngToContainerPoint(e.latlng);
+    infoBox.style.left = (pt.x + 15) + 'px';
+    infoBox.style.top = (pt.y + 15) + 'px';
+    infoBox.classList.add('active');
+    
+    document.getElementById('ib-density').textContent = nearest[2].toFixed(3) + ' / km²';
+    document.getElementById('ib-lat').textContent = nearest[1].toFixed(5) + '°N';
+    document.getElementById('ib-lon').textContent = nearest[0].toFixed(5) + '°E';
+  } else {
+    infoBox.classList.remove('active');
+    if (hoverRect) { map.removeLayer(hoverRect); hoverRect = null; }
+  }
+});
+map.on('mouseout', () => {
+    infoBox.classList.remove('active');
+    if (hoverRect) { map.removeLayer(hoverRect); hoverRect = null; }
+});
+
+/* ─── CONTROLS ─── */
+function setScheme(name) {
+  currentScheme = name;
+  document.querySelectorAll('[id^="btn-"]').forEach(b => {
+    if (['btn-magma','btn-viridis','btn-heat','btn-ice'].includes(b.id))
+      b.classList.toggle('active', b.id === 'btn-' + name);
+  });
+  updateLegendBar();
+  document.getElementById('loading').style.display = 'flex';
+  buildGrid();
+}
+
+function setScale(name) {
+  currentScale = name;
+  ['linear','sqrt'].forEach(s => {
+    document.getElementById('btn-' + s).classList.toggle('active', s === name);
+  });
+  document.getElementById('loading').style.display = 'flex';
+  buildGrid();
+}
+
+function updateOpacity() {
+  cellOpacity = document.getElementById('sl-opac').value / 100;
+  document.getElementById('lbl-opac').textContent = cellOpacity.toFixed(2);
+  document.getElementById('loading').style.display = 'flex';
+  buildGrid();
+}
+
+/* ─── LOAD DATA ─── */
+fetch('bangkok_heatmap_data.json')
+  .then(r => {
+    if (!r.ok) throw new Error(`Heatmap request failed (${r.status})`);
+    return r.json();
+  })
+  .then(data => {
+    if (!data || !Array.isArray(data.points) || data.points.length === 0) {
+      throw new Error('Heatmap JSON contains no valid points');
+    }
+    globalMax = Number(data.max_val);
+    globalMin = Number(data.min_val);
+    allPoints = data.points;
+    CELL = data.resolution || 0.002;
+
+    if (!Number.isFinite(globalMax) || !Number.isFinite(globalMin) || globalMax < globalMin) {
+      throw new Error('Heatmap value range is invalid');
+    }
+
+    document.getElementById('stat-cells').textContent = allPoints.length.toLocaleString();
+    document.getElementById('stat-peak').textContent = globalMax.toFixed(2);
+
+    indexPoints(); // For fast hovers
+    updateLegendBar();
+    buildGrid();
+
+    if (data.bounds) {
+      map.fitBounds([
+        [data.bounds.lat_min, data.bounds.lon_min],
+        [data.bounds.lat_max, data.bounds.lon_max]
+      ]);
+    }
+  })
+  .catch(err => {
+    document.getElementById('loading').style.display = 'none';
+    document.querySelector('.load-text').textContent = 'Error: ' + err.message;
+  });
+
+/* ─── LOAD DISTRICT DENSITIES ─── */
+fetch('district_densities.json')
+  .then(r => {
+    if (!r.ok) throw new Error(`District request failed (${r.status})`);
+    return r.json();
+  })
+  .then(districts => {
+    if (!Array.isArray(districts)) throw new Error('District ranking JSON is invalid');
+    const list = document.getElementById('ranking-list');
+    list.innerHTML = '';
+    districts.forEach((d, i) => {
+      const el = document.createElement('div');
+      el.className = 'rank-item';
+      el.innerHTML = `
+        <div class="rank-name"><span class="rank-num">${i+1}.</span> ${String(d.district).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}</div>
+        <div class="rank-val">${Number(d.density).toFixed(4)}</div>
+      `;
+      list.appendChild(el);
+    });
+  })
+  .catch(err => {
+    console.error('Error loading districts:', err);
+    document.getElementById('ranking-list').innerHTML = `<div style="color:#ef4444; font-size:11px; text-align:center; padding:20px;">${err.message}</div>`;
+  });
+
+</script>
+</body>
+</html>
